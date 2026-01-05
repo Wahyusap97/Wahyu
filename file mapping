@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Codingan Wahyu</title>
+
+    <!-- Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+    <!-- shp.js -->
+    <script src="https://unpkg.com/shpjs/dist/shp.js"></script>
+
+    <!-- JSZip -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.7.1/jszip.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            margin: 0;
+            background: #f2faff;
+            color: #003049;
+        }
+        
+        #inputs {
+            padding: 20px;
+            background: linear-gradient(135deg, #e00cb2, #76a9e8d3);
+            color: white;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
+        }
+        
+        #inputs h3 {
+            margin: 0 0 15px 0;
+            font-size: 22px;
+            font-weight: 600;
+        }
+        
+        label {
+            font-weight: 600;
+            margin-right: 10px;
+            display: inline-block;
+            width: 120px;
+        }
+        
+        input[type="file"] {
+            background: white;
+            border: none;
+            padding: 6px 10px;
+            border-radius: 6px;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+            margin-bottom: 10px;
+        }
+        
+        button {
+            background: #ffbe0b;
+            color: #003049;
+            padding: 10px 18px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+        }
+        
+        button:hover {
+            background: #ffd60a;
+            transform: scale(1.05);
+        }
+        
+        #map {
+            height: 65vh;
+            border-top: 3px solid #e31126;
+            border-bottom: 3px solid #0094e3ec;
+        }
+        
+        #table-container {
+            padding: 20px;
+            background: #dbdbdb;
+            margin-top: 10px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.15);
+            border-radius: 10px;
+            width: 95%;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        
+        #table-container h3 {
+            margin-top: 0;
+            color: #6dbeea;
+            font-size: 20px;
+            font-weight: bold;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+            overflow: hidden;
+            border-radius: 10px;
+        }
+        
+        th {
+            background: #00a8e8;
+            color: white;
+            padding: 8px;
+            font-size: 14px;
+        }
+        
+        td {
+            background: #e8f7ff;
+            padding: 8px;
+            border-bottom: 1px solid #aadcee;
+        }
+        
+        tr:nth-child(even) td {
+            background: #dff3ff;
+        }
+        
+        tr:hover td {
+            background: #bfe9ff;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="inputs">
+        <h3>Upload File SHP (Warna Cerah)</h3>
+
+        <label>File SHP:</label>
+        <input type="file" id="file_shp" accept=".shp"><br><br>
+
+        <label>File SHX:</label>
+        <input type="file" id="file_shx" accept=".shx"><br><br>
+
+        <label>File DBF:</label>
+        <input type="file" id="file_dbf" accept=".dbf"><br><br>
+
+        <label>File PRJ (opsional):</label>
+        <input type="file" id="file_prj" accept=".prj"><br><br>
+
+        <button onclick="processSHP()">Tampilkan Peta</button>
+    </div>
+
+    <div id="map"></div>
+    <div id="table-container"></div>
+
+    <script>
+        var map = L.map('map').setView([0, 120], 5);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        // === BACA FILE ===
+        function readArrayBuffer(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // === PALET WARNA CERAH ===
+        const brightColors = [
+            "#ff6b6b", "#ffa600", "#ffd93d",
+            "#6fffe9", "#4dabf7", "#5e60ce",
+            "#72efdd", "#80ffdb"
+        ];
+
+        function brightColor() {
+            return brightColors[Math.floor(Math.random() * brightColors.length)];
+        }
+
+        // === PROSES SHP ===
+        async function processSHP() {
+            const shpFile = document.getElementById("file_shp").files[0];
+            const shxFile = document.getElementById("file_shx").files[0];
+            const dbfFile = document.getElementById("file_dbf").files[0];
+            const prjFile = document.getElementById("file_prj").files[0];
+
+            if (!shpFile || !shxFile || !dbfFile) {
+                alert("Wajib upload SHP, SHX, dan DBF!");
+                return;
+            }
+
+            // Buat ZIP di memory
+            const zip = new JSZip();
+            zip.file(shpFile.name, await readArrayBuffer(shpFile));
+            zip.file(shxFile.name, await readArrayBuffer(shxFile));
+            zip.file(dbfFile.name, await readArrayBuffer(dbfFile));
+            if (prjFile) zip.file(prjFile.name, await readArrayBuffer(prjFile));
+
+            const zipContent = await zip.generateAsync({
+                type: "arraybuffer"
+            });
+
+            // Baca Shapefile (ZIP)
+            shp(zipContent).then(geojson => {
+
+                if (window.layer) map.removeLayer(window.layer);
+
+                // === STYLE CERAH ===
+                window.layer = L.geoJSON(geojson, {
+                    style: function(feature) {
+                        return {
+                            color: "#004e98",
+                            weight: 2,
+                            fillColor: brightColor(),
+                            fillOpacity: 0.65
+                        };
+                    },
+                    pointToLayer: function(feature, latlng) {
+                        return L.circleMarker(latlng, {
+                            radius: 7,
+                            fillColor: brightColor(),
+                            color: "#003049",
+                            weight: 2,
+                            fillOpacity: 0.9
+                        });
+                    },
+                    onEachFeature: function(f, layer) {
+                        let info = "";
+                        for (const k in f.properties) info += `<b>${k}</b>: ${f.properties[k]}<br>`;
+                        layer.bindPopup(info);
+                    }
+                }).addTo(map);
+
+                map.fitBounds(window.layer.getBounds());
+                showAttributes(geojson);
+
+            }).catch(err => {
+                console.error(err);
+                alert("Gagal memproses file SHP!");
+            });
+        }
+
+        // === TAMPILKAN TABEL ===
+        function showAttributes(geojson) {
+            const div = document.getElementById("table-container");
+            div.innerHTML = "<h3>Data Atribut</h3>";
+
+            if (!geojson.features.length) {
+                div.innerHTML += "<p>Tidak ada data atribut.</p>";
+                return;
+            }
+
+            const cols = Object.keys(geojson.features[0].properties);
+            let html = "<table><tr>";
+            cols.forEach(c => html += `<th>${c}</th>`);
+            html += "</tr>";
+
+            geojson.features.forEach(f => {
+                html += "<tr>";
+                cols.forEach(c => html += `<td>${f.properties[c]}</td>`);
+                html += "</tr>";
+            });
+
+            html += "</table>";
+            div.innerHTML += html;
+        }
+    </script>
+
+</body>
+
+</html>
